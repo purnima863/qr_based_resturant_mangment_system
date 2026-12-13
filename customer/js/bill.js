@@ -3,7 +3,7 @@
    Payment is ONLY at the counter: the customer shows the bill to the
    cashier, and the admin marks it "Paid" in the Billing page.
    ===================================================== */
-if (Customer.init('bill')) {
+Customer.boot('bill', ['mine'], () => {
   $('#footer').innerHTML = Customer.footer();
   let id = new URLSearchParams(location.search).get('id') || Store.session().lastOrderId;
   if (!Customer.myOrders().find(o => o.id === id)) id = (Customer.myOrders()[0] || {}).id;
@@ -31,6 +31,5 @@ if (Customer.init('bill')) {
     $('#print').onclick = () => printHTML(invoiceHTML(o));
   }
   render();
-  setInterval(render, 4000);            // picks up "Paid" as soon as the admin confirms
-  window.addEventListener('storage', render);
-}
+  setInterval(async () => { try { await Data.loadMine(); render(); } catch (e) {} }, 4000);   // picks up "Paid" as soon as the admin confirms
+});

@@ -8,7 +8,6 @@
 const stage = $('#qr-stage');
 const params = new URLSearchParams(location.search);
 const tableNo = parseInt(params.get('table'), 10);
-const tables = Store.tables();
 
 const scanFrame = done => `<div class="scan-frame ${done ? 'done' : ''}"><i class="fa-solid ${done ? 'fa-circle-check' : 'fa-qrcode'}"></i><div class="scan-line"></div></div>`;
 
@@ -17,7 +16,8 @@ function showScanPrompt() {
     <p class="muted">Open your phone camera or Google Lens and point it at the QR code on your table. The menu will open automatically.</p>`;
 }
 
-function showSimulator() {
+async function showSimulator() {
+  let tables = []; try { tables = await API.get('/tables'); } catch (e) { return showProblem('Cannot reach the server', e.message); }
   stage.innerHTML = `${scanFrame(false)}<h2 style="font-size:1.4rem;margin-bottom:6px">Demo: simulate a scan</h2>
     <p class="muted small">Pick a table to act as if its QR code was scanned.</p>
     <div class="sim-grid">${[...tables].sort((a, b) => a.number - b.number).map(t => {
@@ -45,11 +45,8 @@ const isLocal = ['localhost', '127.0.0.1', ''].includes(location.hostname);
 if (!params.has('table')) (params.has('demo') && isLocal) ? showSimulator() : showScanPrompt();
 else {
   stage.innerHTML = `${scanFrame(false)}<h3>Scanning…</h3><p class="muted small">Identifying your table</p>`;
-  setTimeout(() => {
-    const t = tables.find(t => t.number === tableNo);
-    if (!t) showProblem('Table not found', 'This QR code does not match any table. Please ask our staff for help.');
-    else if (t.status === 'Reserved') showProblem(`Table ${t.number} is reserved`, 'This table is reserved. Please ask our staff for another table.');
-    else if (t.status === 'Cleaning') showProblem(`Table ${t.number} is being cleaned`, 'Please try again in a minute.');
-    else enter(t);
-  }, 700);
+  // the server tells us if the table exists and is open for guests
+  API.get('/tables/' + encodeURIComponent(tableNo) + '/scan')
+    .then(t => enter(t))
+    .catch(e => showProblem('Cannot open this table', esc(e.message)));
 }

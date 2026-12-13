@@ -37,7 +37,13 @@ const Customer = {
     { href: 'tables.html', key: 'tables', icon: 'fa-chair',           label: 'Tables' }
   ],
   session: () => Store.session(),
-  currentCustomer() { const id = Store.session().customerId; return Store.customers().find(c => c.id === id) || null; },
+  currentCustomer() { return Store.session().customer || null; },     // { name, phone } given when ordering
+  /* load data the page needs, then run it. names: 'menu','categories','tables','mine' */
+  async boot(active, names, fn) {
+    if (!this.init(active)) return;
+    try { await Data.load(...names); } catch (e) { showLoadError(e); return; }
+    fn();
+  },
 
   init(active) {
     const s = Store.session();
@@ -65,8 +71,7 @@ const Customer = {
   },
   /* orders belonging to the current customer, newest first */
   myOrders() {
-    const s = Store.session();
-    return Store.orders().filter(o => o.customerId === s.customerId).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    return [...Cache.myOrders].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   },
   footer() { return `<div class="c-footer">© ${new Date().getFullYear()} ${esc(RESTAURANT.name)} · Scan. Order. Enjoy.</div>`; }
 };

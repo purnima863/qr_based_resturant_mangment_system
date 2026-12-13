@@ -64,4 +64,4 @@ $('#csv').onclick = () => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `${period}-sales-report.csv`; a.click(); URL.revokeObjectURL(a.href);
   Toast.show('CSV downloaded');
 };
-render();
+Data.load('orders', 'menu', 'categories', 'customers').then(render).catch(showLoadError);

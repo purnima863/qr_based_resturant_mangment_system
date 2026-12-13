@@ -20,7 +20,7 @@ function render() {
   page = renderPager($('#pager'), list.length, page, PAGE, n => { page = n; render(); });
   $('#rows').innerHTML = list.slice((page - 1) * PAGE, page * PAGE).map(o => `<tr>
     <td>${o.invoiceNo ? `<b>${o.invoiceNo}</b>` : '<span class="muted">Not generated</span>'}</td><td><b>${o.id}</b></td><td>${esc(o.customerName)}</td><td>Table ${o.table}</td>
-    <td class="muted">${fmtDate(o.createdAt)}</td><td>${money(o.subtotal - (o.discount || 0))}</td><td>${money(o.tax)}</td><td><b>${money(o.total)}</b></td><td>${statusBadge(o.payment)}</td>
+    <td class="muted">${fmtDate(o.createdAt)}</td><td>${money(o.subtotal - (o.discount || 0) - (o.tokenDiscount || 0))}</td><td>${money(o.tax)}</td><td><b>${money(o.total)}</b></td><td>${statusBadge(o.payment)}</td>
     <td><div class="td-actions">
       <button class="icon-btn" data-view="${o.id}" title="${o.invoiceNo ? 'View invoice' : 'Generate invoice'}"><i class="fa-solid ${o.invoiceNo ? 'fa-eye' : 'fa-file-circle-plus'}"></i></button>
       <button class="icon-btn" data-print="${o.id}" title="Print"><i class="fa-solid fa-print"></i></button></div></td></tr>`).join('') ||
@@ -28,16 +28,16 @@ function render() {
 }
 
 const find = id => Store.orders().find(o => o.id === id);
-function ensureInvoice(id) {
-  const orders = Store.orders(), o = orders.find(x => x.id === id);
-  if (!o.invoiceNo) { o.invoiceNo = 'INV-' + (5000 + parseInt(id.split('-')[1]) - 1000); Store.setOrders(orders); }
-  return o;
+async function ensureInvoice(id) {
+  const o = find(id);
+  if (!o.invoiceNo) { await API.post('/admin/orders/' + id + '/invoice', { discount: o.discount || 0 }); await Data.load('orders'); }
+  return find(id);
 }
 
-$('#rows').addEventListener('click', e => {
+$('#rows').addEventListener('click', async e => {
   const v = e.target.closest('[data-view]'), p = e.target.closest('[data-print]');
   if (v) { const o = find(v.dataset.view); o.invoiceNo ? openInvoice(o.id) : openGenerate(o.id); }
-  if (p) { const o = ensureInvoice(p.dataset.print); printHTML(invoiceHTML(o)); render(); }
+  if (p) { try { const o = await ensureInvoice(p.dataset.print); printHTML(invoiceHTML(o)); render(); } catch (err) { Toast.show(err.message, 'error'); } }
 });
 
 /* ---------- invoice view ---------- */
@@ -48,11 +48,11 @@ function openInvoice(id) {
       ${o.payment === 'Unpaid' ? `<button class="btn btn-gold" id="paid"><i class="fa-solid fa-check"></i> Payment received at counter</button>`
         : '<button class="btn btn-outline" id="unpaid"><i class="fa-solid fa-rotate-left"></i> Mark unpaid</button>'}
       <button class="btn btn-primary" id="pr"><i class="fa-solid fa-print"></i> Print</button>` });
-  const upd = (fn, msg) => { const orders = Store.orders(), x = orders.find(z => z.id === id); fn(x); Store.setOrders(orders); Toast.show(msg); render(); openInvoice(id); };
+  const upd = async (payment, msg) => { try { await API.patch('/admin/orders/' + id + '/payment', { payment }); await Data.load('orders'); Toast.show(msg); render(); openInvoice(id); } catch (err) { Toast.show(err.message, 'error'); } };
   $('#pr', m).onclick = () => printHTML(invoiceHTML(find(id)));
   $('#regen', m).onclick = () => openGenerate(id);
-  const paid = $('#paid', m); if (paid) paid.onclick = () => upd(x => { x.payment = 'Paid'; x.method = 'Cash'; }, 'Bill marked as paid');
-  const unp = $('#unpaid', m); if (unp) unp.onclick = () => upd(x => { x.payment = 'Unpaid'; x.method = null; }, 'Bill marked as unpaid');
+  const paid = $('#paid', m); if (paid) paid.onclick = () => upd('Paid', 'Bill marked as paid');
+  const unp = $('#unpaid', m); if (unp) unp.onclick = () => upd('Unpaid', 'Bill marked as unpaid');
 }
 
 /* ---------- generate invoice (with optional discount) ---------- */
@@ -65,22 +65,22 @@ function openGenerate(preId) {
       <div class="inv-totals" id="prev" style="max-width:none;background:#faf5ee;padding:12px 16px;border-radius:12px"></div></form>`,
     footer: `<button class="btn btn-outline" data-close>Cancel</button><button class="btn btn-primary" id="go"><i class="fa-solid fa-file-invoice"></i> Generate</button>` });
   const f = $('#gf', m); Form.clearOnInput(f);
-  const preview = () => { const o = find(f.order.value); if (!o) return; const d = Math.max(0, parseFloat(f.discount.value) || 0), t = calc(o.items, d);
-    $('#prev', m).innerHTML = `<div><span>Subtotal</span><span>${money(t.subtotal)}</span></div><div><span>Discount</span><span>− ${money(Math.min(d, t.subtotal))}</span></div><div><span>GST ${TAX_RATE * 100}%</span><span>${money(t.tax)}</span></div><div class="grand"><span>Total</span><span>${money(t.total)}</span></div>`; };
+  const preview = () => { const o = find(f.order.value); if (!o) return; const d = Math.max(0, parseFloat(f.discount.value) || 0), t = calc(o.items, d + (o.tokenDiscount || 0));
+    $('#prev', m).innerHTML = `<div><span>Subtotal</span><span>${money(t.subtotal)}</span></div><div><span>Discount</span><span>− ${money(Math.min(d, t.subtotal))}</span></div>${o.tokenDiscount ? `<div><span>Token discount (${o.tokensUsed})</span><span>− ${money(o.tokenDiscount)}</span></div>` : ''}<div><span>GST ${TAX_RATE * 100}%</span><span>${money(t.tax)}</span></div><div class="grand"><span>Total</span><span>${money(t.total)}</span></div>`; };
   const syncDiscount = () => { const o = find(f.order.value); if (o) f.discount.value = o.discount || 0; preview(); };
   f.order.onchange = syncDiscount; f.discount.oninput = preview; syncDiscount();
-  $('#go', m).onclick = () => {
-    const v = Form.validate(f, { order: v => !v ? 'Select an order' : '', discount: v => { const n = parseFloat(v || 0), o = find(f.order.value); return isNaN(n) || n < 0 ? 'Discount cannot be negative' : o && n > o.subtotal ? 'Discount cannot exceed the subtotal' : ''; } });
+  $('#go', m).onclick = async () => {
+    const v = Form.validate(f, { order: v => !v ? 'Select an order' : '', discount: v => { const n = parseFloat(v || 0), o = find(f.order.value); return isNaN(n) || n < 0 ? 'Discount cannot be negative' : o && n + (o.tokenDiscount || 0) > o.subtotal ? 'Discount cannot exceed the subtotal' : ''; } });
     if (!v) return;
-    const all = Store.orders(), o = all.find(x => x.id === v.order), d = parseFloat(v.discount || 0), t = calc(o.items, d);
-    Object.assign(o, { discount: d, tax: t.tax, total: t.total });
-    if (!o.invoiceNo) o.invoiceNo = 'INV-' + (5000 + parseInt(o.id.split('-')[1]) - 1000);
-    Store.setOrders(all); Toast.show('Invoice ' + o.invoiceNo + ' generated'); render(); openInvoice(o.id);
+    try {
+      const o = await API.post('/admin/orders/' + v.order + '/invoice', { discount: parseFloat(v.discount || 0) });
+      await Data.load('orders'); Toast.show('Invoice ' + o.invoiceNo + ' generated'); render(); openInvoice(o.id);
+    } catch (err) { Toast.show(err.message, 'error'); }
   };
 }
 
 $('#gen').onclick = () => openGenerate();
 $('#q').addEventListener('input', debounce(() => { page = 1; render(); }, 200));
 $('#f-pay').onchange = () => { page = 1; render(); };
-render();
-window.addEventListener('storage', render);
+Data.load('orders').then(render).catch(showLoadError);
+setInterval(() => { if (document.querySelector('.modal-backdrop, .modal')) return; Data.load('orders').then(render).catch(() => {}); }, 10000);

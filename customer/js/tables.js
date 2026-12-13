@@ -1,7 +1,7 @@
 /* =====================================================
    TABLES.JS — availability board for customers
    ===================================================== */
-if (Customer.init('tables')) {
+Customer.boot('tables', ['tables'], () => {
   $('#footer').innerHTML = Customer.footer();
   const mineNo = Store.session().table;
   let filter = 'All';
@@ -24,6 +24,5 @@ if (Customer.init('tables')) {
   }
   $('#filters').onclick = e => { const b = e.target.closest('[data-f]'); if (b) { filter = b.dataset.f; render(); } };
   render();
-  setInterval(render, 5000);
-  window.addEventListener('storage', render);
-}
+  setInterval(async () => { try { await Data.load('tables'); render(); } catch (e) {} }, 5000);
+});

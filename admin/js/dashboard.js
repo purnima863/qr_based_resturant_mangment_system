@@ -46,5 +46,6 @@ function renderDashboard() {
   $('#recent').innerHTML = [...orders].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 7).map(o => `<tr>
     <td><b>${o.id}</b></td><td>${esc(o.customerName)}</td><td>Table ${o.table}</td><td><b>${moneyShort(o.total)}</b></td><td class="muted">${fmtDateTime(o.createdAt)}</td><td>${statusBadge(o.status)}</td></tr>`).join('');
 }
-renderDashboard();
-window.addEventListener('storage', renderDashboard);
+const loadAll = () => Data.load('orders', 'tables', 'customers', 'menu', 'categories');
+loadAll().then(renderDashboard).catch(showLoadError);
+setInterval(() => loadAll().then(renderDashboard).catch(() => {}), 10000);   // keeps numbers fresh

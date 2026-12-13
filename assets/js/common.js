@@ -108,7 +108,7 @@ const isEmail = v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
 
 /* ---------- Invoice (used by Customer bill + Admin billing) ---------- */
 function invoiceHTML(o) {
-  const t = calc(o.items, o.discount || 0);
+  const tok = o.tokenDiscount || 0, t = calc(o.items, (o.discount || 0) + tok);
   const half = (t.tax / 2).toFixed(2);
   return `<div class="invoice">
     <div class="stamp ${o.payment === 'Paid' ? 'paid' : 'unpaid'}">${esc(o.payment)}</div>
@@ -128,11 +128,13 @@ function invoiceHTML(o) {
     </tbody></table>
     <div class="inv-totals">
       <div><span>Subtotal</span><span>${money(t.subtotal)}</span></div>
-      ${t.discount ? `<div><span>Discount</span><span>− ${money(t.discount)}</span></div>` : ''}
+      ${o.discount ? `<div><span>Discount</span><span>− ${money(o.discount)}</span></div>` : ''}
+      ${tok ? `<div><span>Token discount (${o.tokensUsed} tokens)</span><span>− ${money(tok)}</span></div>` : ''}
       <div><span>CGST (${TAX_RATE * 50}%)</span><span>${money(half)}</span></div>
       <div><span>SGST (${TAX_RATE * 50}%)</span><span>${money(half)}</span></div>
       <div class="grand"><span>Grand Total</span><span>${money(t.total)}</span></div>
     </div>
+    ${o.tokensEarned ? `<p class="small" style="margin:10px 0 0;color:#b5432a"><b>🪙 You earned ${o.tokensEarned} reward tokens on this bill!</b></p>` : o.payment !== 'Paid' && Math.floor(t.total / TOKEN.earnPerRs) > 0 ? `<p class="small muted" style="margin:10px 0 0">🪙 Pay at the counter to earn ${Math.floor(t.total / TOKEN.earnPerRs)} reward tokens.</p>` : ''}
     <div class="inv-foot">Thank you for dining with ${esc(RESTAURANT.name)}! · This is a computer-generated invoice.</div>
   </div>`;
 }

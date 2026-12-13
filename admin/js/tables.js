@@ -30,10 +30,12 @@ function render() {
 }
 
 $('#filters').onclick = e => { const b = e.target.closest('[data-f]'); if (b) { filter = b.dataset.f; render(); } };
-$('#floor').addEventListener('change', e => {
+$('#floor').addEventListener('change', async e => {
   const id = e.target.dataset.status; if (!id) return;
-  const tables = Store.tables(), t = tables.find(x => x.id === id); t.status = e.target.value; Store.setTables(tables);
-  Toast.show(`Table ${t.number} is now ${t.status}`, 'info'); render();
+  const t = Store.tables().find(x => x.id === id);
+  try { await API.patch('/admin/tables/' + t.dbId + '/status', { status: e.target.value }); await Data.load('tables'); Toast.show(`Table ${t.number} is now ${e.target.value}`, 'info'); }
+  catch (err) { Toast.show(err.message, 'error'); await Data.load('tables').catch(() => {}); }
+  render();
 });
 $('#floor').addEventListener('click', async e => {
   const q = e.target.closest('[data-qr]'), ed = e.target.closest('[data-edit]'), del = e.target.closest('[data-del]');
@@ -43,7 +45,7 @@ $('#floor').addEventListener('click', async e => {
   if (del) {
     const t = find(del.dataset.del);
     if (await Modal.confirm({ title: `Delete Table ${t.number}?`, message: 'Its QR code will stop working. This cannot be undone.', okText: 'Delete', danger: true })) {
-      Store.setTables(Store.tables().filter(x => x.id !== t.id)); Toast.show('Table deleted', 'info'); render();
+      try { await API.del('/admin/tables/' + t.dbId); await Data.load('tables'); Toast.show('Table deleted', 'info'); } catch (err) { Toast.show(err.message, 'error'); } render();
     }
   }
 });
@@ -60,15 +62,17 @@ function openForm(t) {
       <div class="field" style="margin:0"><label>Status</label><select class="select" name="status">${TABLE_STATUSES.map(s => `<option ${s === d.status ? 'selected' : ''}>${s}</option>`).join('')}</select></div></form>`,
     footer: `<button class="btn btn-outline" data-close>Cancel</button><button class="btn btn-primary" id="save">${isEdit ? 'Save' : 'Add table'}</button>` });
   const form = $('#tf', o); Form.clearOnInput(form);
-  const submit = () => {
+  const submit = async () => {
     const v = Form.validate(form, {
       number: v => !(parseInt(v) >= 1) ? 'Enter a table number (1 or more)' : tables.some(x => x.number === parseInt(v) && x.id !== (t || {}).id) ? 'This table number already exists' : '',
       seats: v => !(parseInt(v) >= 1 && parseInt(v) <= 20) ? 'Seats must be 1–20' : ''
     });
     if (!v) return;
     const data = { number: parseInt(v.number), seats: parseInt(v.seats), area: form.area.value, status: form.status.value };
-    if (isEdit) Object.assign(tables.find(x => x.id === t.id), data); else tables.push({ id: uid('T'), ...data });
-    Store.setTables(tables); Toast.show(isEdit ? 'Table updated' : `Table ${data.number} added`); Modal.close(); render();
+    try {
+      if (isEdit) await API.put('/admin/tables/' + t.dbId, data); else await API.post('/admin/tables', data);
+      await Data.load('tables'); Toast.show(isEdit ? 'Table updated' : `Table ${data.number} added`); Modal.close(); render();
+    } catch (err) { Toast.show(err.message, 'error'); }
   };
   $('#save', o).onclick = submit; form.onsubmit = e => { e.preventDefault(); submit(); };
 }
@@ -91,5 +95,5 @@ function openQR(t) {
 }
 
 $('#add-table').onclick = () => openForm();
-render();
-window.addEventListener('storage', render);
+Data.load('tables').then(render).catch(showLoadError);
+setInterval(() => { if (document.querySelector('.modal-backdrop, .modal')) return; Data.load('tables').then(render).catch(() => {}); }, 10000);

@@ -2,7 +2,7 @@
    ORDERS.JS — live tracking stepper + order history
    Polls storage every 3s so admin status changes appear live.
    ===================================================== */
-if (Customer.init('orders')) {
+Customer.boot('orders', ['mine'], () => {
   $('#footer').innerHTML = Customer.footer();
   const STEP_ICON = ['fa-clock', 'fa-check', 'fa-fire-burner', 'fa-bell-concierge', 'fa-utensils'];
   const ETA = {
@@ -60,6 +60,5 @@ if (Customer.init('orders')) {
     selectedId = h.dataset.id; render(); window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   render();
-  setInterval(render, 3000);
-  window.addEventListener('storage', render);
-}
+  setInterval(async () => { try { await Data.loadMine(); render(); } catch (e) {} }, 3000);
+});

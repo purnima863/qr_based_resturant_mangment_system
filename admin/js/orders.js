@@ -29,10 +29,10 @@ function render() {
     '<tr><td colspan="8"><div class="empty"><i class="fa-solid fa-receipt"></i><h3>No orders found</h3><p>Try changing your filters.</p></div></td></tr>';
 }
 
-function setStatus(id, status) {
-  const orders = Store.orders(), o = orders.find(x => x.id === id); if (!o) return;
-  o.status = status; Store.setOrders(orders);
-  Toast.show(`${id} → ${status}`); render(); Admin.init('orders', 'Order Management');
+async function setStatus(id, status) {
+  try { await API.patch('/admin/orders/' + id + '/status', { status }); await Data.load('orders'); Toast.show(`${id} → ${status}`); }
+  catch (e) { Toast.show(e.message, 'error'); await Data.load('orders').catch(() => {}); }
+  render();
 }
 
 $('#rows').addEventListener('change', e => { if (e.target.dataset.id) setStatus(e.target.dataset.id, e.target.value); });
@@ -51,19 +51,20 @@ function openDetails(id) {
       ${o.items.map(i => `<tr><td>${esc(i.name)}</td><td>${i.qty}</td><td>${money(i.price)}</td><td class="text-right">${money(i.price * i.qty)}</td></tr>`).join('')}</tbody></table>
     <div class="inv-totals" style="margin-top:12px;font-size:.9rem"><div><span>Subtotal</span><span>${money(o.subtotal)}</span></div>
       ${o.discount ? `<div><span>Discount</span><span>− ${money(o.discount)}</span></div>` : ''}
+      ${o.tokenDiscount ? `<div><span>Token discount (${o.tokensUsed} tokens)</span><span>− ${money(o.tokenDiscount)}</span></div>` : ''}
       <div><span>GST (${TAX_RATE * 100}%)</span><span>${money(o.tax)}</span></div><div class="grand"><span>Total</span><span>${money(o.total)}</span></div></div>
     ${o.note ? `<p class="small" style="margin-top:12px;background:#faf5ee;padding:10px 12px;border-radius:10px"><i class="fa-regular fa-note-sticky"></i> Customer note: ${esc(o.note)}</p>` : ''}`;
   const m = Modal.open({ title: 'Order ' + o.id, size: 'lg', body,
     footer: `<a class="btn btn-outline" href="billing.html?q=${o.id}"><i class="fa-solid fa-file-invoice"></i> Open bill</a>
       <button class="btn btn-primary" id="adv" ${idx === STATUSES.length - 1 ? 'disabled' : ''}>Advance to ${STATUSES[idx + 1] || 'Served'} <i class="fa-solid fa-arrow-right"></i></button>` });
-  m.addEventListener('click', e => {
-    const b = e.target.closest('[data-s]'); if (b) { setStatus(o.id, b.dataset.s); openDetails(o.id); }
-    if (e.target.closest('#adv')) { setStatus(o.id, STATUSES[idx + 1]); openDetails(o.id); }
+  m.addEventListener('click', async e => {
+    const b = e.target.closest('[data-s]'); if (b) { await setStatus(o.id, b.dataset.s); openDetails(o.id); }
+    if (e.target.closest('#adv')) { await setStatus(o.id, STATUSES[idx + 1]); openDetails(o.id); }
   });
 }
 
 $('#q').addEventListener('input', debounce(() => { page = 1; render(); }, 200));
 $('#f-status').onchange = $('#f-date').onchange = () => { page = 1; render(); };
-render();
-// live updates from the customer panel (new orders) — same browser only
-window.addEventListener('storage', () => { render(); Admin.init('orders', 'Order Management'); });
+// first load, then check the server every 5 seconds so new phone orders appear by themselves
+Data.load('orders').then(render).catch(showLoadError);
+setInterval(() => { if (document.querySelector('.modal-backdrop, .modal')) return; Data.load('orders').then(render).catch(() => {}); }, 5000);

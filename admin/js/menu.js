@@ -28,17 +28,21 @@ function render() {
 }
 
 /* ---------- inline price / availability / buttons ---------- */
-$('#grid').addEventListener('change', e => {
+$('#grid').addEventListener('change', async e => {
   const menu = Store.menu();
-  if (e.target.dataset.price) {
-    const m = menu.find(x => x.id === e.target.dataset.price), v = parseFloat(e.target.value);
-    if (!(v > 0)) { Toast.show('Price must be greater than 0', 'error'); e.target.value = m.price; return; }
-    m.price = Math.round(v * 100) / 100; Store.setMenu(menu); Toast.show(`${m.name} price updated to ${moneyShort(m.price)}`);
-  }
-  if (e.target.dataset.avail) {
-    const m = menu.find(x => x.id === e.target.dataset.avail); m.available = e.target.checked; Store.setMenu(menu);
-    Toast.show(`${m.name} is now ${m.available ? 'available' : 'unavailable'}`, 'info'); render();
-  }
+  try {
+    if (e.target.dataset.price) {
+      const m = menu.find(x => x.id === e.target.dataset.price), v = parseFloat(e.target.value);
+      if (!(v > 0)) { Toast.show('Price must be greater than 0', 'error'); e.target.value = m.price; return; }
+      const price = Math.round(v * 100) / 100;
+      await API.patch('/admin/menu/' + m.id, { price }); await Data.load('menu'); Toast.show(`${m.name} price updated to ${moneyShort(price)}`);
+    }
+    if (e.target.dataset.avail) {
+      const m = menu.find(x => x.id === e.target.dataset.avail), on = e.target.checked;
+      await API.patch('/admin/menu/' + m.id, { available: on }); await Data.load('menu');
+      Toast.show(`${m.name} is now ${on ? 'available' : 'unavailable'}`, 'info'); render();
+    }
+  } catch (err) { Toast.show(err.message, 'error'); await Data.load('menu').catch(() => {}); render(); }
 });
 $('#grid').addEventListener('click', async e => {
   const ed = e.target.closest('[data-edit]'), del = e.target.closest('[data-del]');
@@ -46,7 +50,7 @@ $('#grid').addEventListener('click', async e => {
   if (del) {
     const m = Store.menu().find(x => x.id === del.dataset.del);
     if (await Modal.confirm({ title: 'Delete item?', message: `“${esc(m.name)}” will be removed from the menu. Past orders are not affected.`, okText: 'Delete', danger: true })) {
-      Store.setMenu(Store.menu().filter(x => x.id !== m.id)); Toast.show('Item deleted', 'info'); render();
+      try { await API.del('/admin/menu/' + m.id); await Data.load('menu'); Toast.show('Item deleted', 'info'); } catch (err) { Toast.show(err.message, 'error'); } render();
     }
   }
 });
@@ -100,7 +104,7 @@ function openForm(item) {
   bindFile();
   form.imgurl.addEventListener('change', () => { const v = form.imgurl.value.trim(); if (/^https?:\/\//i.test(v)) setPreview(v); });
 
-  $('#save', o).onclick = () => {
+  $('#save', o).onclick = async () => {
     const v = Form.validate(form, {
       name: v => v.length < 2 ? 'Enter a food name (min 2 characters)' : '',
       cat: v => !v ? 'Choose a category' : '',
@@ -115,9 +119,10 @@ function openForm(item) {
     if (menu.some(x => x.id !== (item || {}).id && x.name.toLowerCase() === v.name.toLowerCase() && x.cat === v.cat)) { Form.mark(form.name, 'This item already exists in that category'); return; }
     const data = { name: v.name, cat: v.cat, price: Math.round(parseFloat(v.price) * 100) / 100, prep: parseInt(v.prep), desc: v.desc,
       veg: form.veg.value === '1', available: form.available.checked, img: img || url };
-    if (isEdit) Object.assign(menu.find(x => x.id === item.id), data);
-    else menu.unshift({ id: uid('M'), rating: 4.5, ...data });
-    if (Store.setMenu(menu)) { Toast.show(isEdit ? 'Item updated' : 'Item added to menu'); Modal.close(); render(); }
+    try {
+      if (isEdit) await API.put('/admin/menu/' + item.id, data); else await API.post('/admin/menu', data);
+      await Data.load('menu'); Toast.show(isEdit ? 'Item updated' : 'Item added to menu'); Modal.close(); render();
+    } catch (err) { Toast.show(err.message, 'error'); }
   };
 }
 
@@ -134,24 +139,24 @@ function openCategories() {
   };
   const o = Modal.open({ title: 'Manage categories', size: 'md', body: draw(), onClose: () => { fillCatFilter(); render(); } });
   const redraw = () => { $('.modal-body', o).innerHTML = draw(); };
-  o.addEventListener('change', e => {
+  o.addEventListener('change', async e => {
     const id = e.target.dataset.rename; if (!id) return;
     const cats = Store.categories(), c = cats.find(x => x.id === id), v = e.target.value.trim();
     if (v.length < 2) { Toast.show('Name is too short', 'error'); e.target.value = c.name; return; }
     if (cats.some(x => x.id !== id && x.name.toLowerCase() === v.toLowerCase())) { Toast.show('Category already exists', 'error'); e.target.value = c.name; return; }
-    c.name = v; Store.setCategories(cats); Toast.show('Category renamed');
+    try { await API.put('/admin/categories/' + id, { name: v }); await Data.load('categories'); Toast.show('Category renamed'); } catch (err) { Toast.show(err.message, 'error'); e.target.value = c.name; }
   });
   o.addEventListener('click', async e => {
     const d = e.target.closest('[data-delcat]'); if (!d) return;
     const used = Store.menu().filter(m => m.cat === d.dataset.delcat).length;
     if (used) return Toast.show(`Move or delete its ${used} item(s) first`, 'error');
-    Store.setCategories(Store.categories().filter(c => c.id !== d.dataset.delcat)); Toast.show('Category deleted', 'info'); redraw();
+    try { await API.del('/admin/categories/' + d.dataset.delcat); await Data.load('categories'); Toast.show('Category deleted', 'info'); redraw(); } catch (err) { Toast.show(err.message, 'error'); }
   });
-  o.addEventListener('submit', e => {
+  o.addEventListener('submit', async e => {
     e.preventDefault(); const f = e.target, cats = Store.categories();
     const v = Form.validate(f, { name: v => v.length < 2 ? 'Enter a category name' : cats.some(c => c.name.toLowerCase() === v.toLowerCase()) ? 'Category already exists' : '' });
     if (!v) return;
-    cats.push({ id: slug(v.name) || uid('c'), name: v.name, icon: f.icon.value }); Store.setCategories(cats); Toast.show('Category added'); redraw();
+    try { await API.post('/admin/categories', { name: v.name, icon: f.icon.value }); await Data.load('categories'); Toast.show('Category added'); redraw(); } catch (err) { Toast.show(err.message, 'error'); }
   });
 }
 
@@ -159,4 +164,4 @@ $('#add-item').onclick = () => openForm();
 $('#manage-cats').onclick = openCategories;
 $('#q').addEventListener('input', debounce(render, 200));
 $('#f-cat').onchange = $('#f-avail').onchange = render;
-fillCatFilter(); render();
+Data.load('menu', 'categories').then(() => { fillCatFilter(); render(); }).catch(showLoadError);

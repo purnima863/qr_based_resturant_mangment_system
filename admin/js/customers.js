@@ -35,7 +35,7 @@ $('#rows').onclick = e => {
   const sorted = [...c.orders].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   Modal.open({ title: esc(c.name), size: 'lg', body: `
     <div class="kv"><div><span>Phone</span><b>${esc(c.phone)}</b></div><div><span>Email</span><b>${esc(c.email || '—')}</b></div>
-      <div><span>Total orders</span><b>${c.count}</b></div><div><span>Total spent</span><b>${money(c.spent)}</b></div></div>
+      <div><span>Reward tokens</span><b>🪙 ${c.tokens || 0}</b></div><div><span>Total orders</span><b>${c.count}</b></div><div><span>Total spent</span><b>${money(c.spent)}</b></div></div>
     <h4 style="font-family:var(--font);margin-bottom:8px">Order history</h4>
     ${sorted.length ? `<div class="table-wrap" style="max-height:340px"><table class="mini-table"><thead><tr><th>Order</th><th>Date</th><th>Table</th><th>Items</th><th>Total</th><th>Status</th></tr></thead><tbody>
       ${sorted.map(o => `<tr><td><b>${o.id}</b></td><td>${fmtDateTime(o.createdAt)}</td><td>${o.table}</td><td>${o.items.map(i => i.qty + '× ' + esc(i.name)).join(', ')}</td><td>${moneyShort(o.total)}</td><td>${statusBadge(o.status)}</td></tr>`).join('')}
@@ -43,5 +43,5 @@ $('#rows').onclick = e => {
 };
 $('#q').addEventListener('input', debounce(() => { page = 1; render(); }, 200));
 $('#filter').onchange = $('#sort').onchange = () => { page = 1; render(); };
-render();
-window.addEventListener('storage', render);
+Data.load('orders', 'customers').then(render).catch(showLoadError);
+setInterval(() => Data.load('orders', 'customers').then(render).catch(() => {}), 10000);

@@ -11,17 +11,22 @@ const Admin = {
     { href: 'billing.html',   key: 'billing',   icon: 'fa-file-invoice-dollar', label: 'Billing' },
     { href: 'reports.html',   key: 'reports',   icon: 'fa-chart-line',      label: 'Reports' }
   ],
+  /* little gold number next to "Orders" = pending orders */
+  updateBadge() {
+    const link = document.querySelector('.sb-nav a[href="orders.html"]'); if (!link) return;
+    const n = Cache.orders.filter(o => o.status === 'Pending').length, old = link.querySelector('.sb-badge'); if (old) old.remove();
+    if (n) link.insertAdjacentHTML('beforeend', `<span class="sb-badge">${n}</span>`);
+  },
   init(active, title, subtitle = '') {
     // login guard — customers never reach the admin panel without credentials
-    if (sessionStorage.getItem('rqr_admin') !== '1') { location.replace('login.html'); return; }
-    const pending = Store.orders().filter(o => o.status === 'Pending').length;
+    if (sessionStorage.getItem('rqr_admin') !== '1' || !sessionStorage.getItem('rqr_admin_token')) { location.replace('login.html'); return; }
+    const pending = 0;   // filled in by updateBadge() once orders are loaded
     $('#sidebar').innerHTML = `
       <div class="sb-brand"><span class="brand-logo"><i class="fa-solid fa-utensils"></i></span><div><b>${esc(RESTAURANT.name)}</b><small>Admin Panel</small></div></div>
       <nav class="sb-nav"><div class="sb-label">Management</div>
         ${this.NAV.map(n => `<a href="${n.href}" class="${n.key === active ? 'active' : ''}"><i class="fa-solid ${n.icon}"></i>${n.label}${n.badge && pending ? `<span class="sb-badge">${pending}</span>` : ''}</a>`).join('')}
       </nav>
       <div class="sb-foot">
-        <button id="reset-demo"><i class="fa-solid fa-rotate-left"></i> Reset demo data</button>
         <button id="logout"><i class="fa-solid fa-right-from-bracket"></i> Log out</button>
       </div>`;
     $('#topbar').innerHTML = `<div class="tb-left"><button class="menu-toggle" id="menu-toggle" aria-label="Menu"><i class="fa-solid fa-bars"></i></button>
@@ -31,10 +36,7 @@ const Admin = {
     if (!$('.sidebar-backdrop')) { const b = document.createElement('div'); b.className = 'sidebar-backdrop'; document.body.appendChild(b); }
     $('#menu-toggle').onclick = () => document.body.classList.toggle('sb-open');
     $('.sidebar-backdrop').onclick = () => document.body.classList.remove('sb-open');
-    $('#logout').onclick = () => { sessionStorage.removeItem('rqr_admin'); location.href = 'login.html'; };
-    $('#reset-demo').onclick = async () => {
-      if (await Modal.confirm({ title: 'Reset demo data?', message: 'All orders, menu, tables and customers will return to the original sample data.', okText: 'Reset', danger: true })) { DB.reset(); location.reload(); }
-    };
+    $('#logout').onclick = () => { sessionStorage.removeItem('rqr_admin'); sessionStorage.removeItem('rqr_admin_token'); location.href = 'login.html'; };
   }
 };
 

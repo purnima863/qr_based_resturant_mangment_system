@@ -1,7 +1,7 @@
 /* =====================================================
    MENU.JS — categories, search, filters, add to cart, details
    ===================================================== */
-if (Customer.init('menu')) {
+Customer.boot('menu', ['menu', 'categories'], () => {
   $('#hero-table').textContent = 'Table ' + Store.session().table;
   $('#footer').innerHTML = Customer.footer();
 
@@ -27,13 +27,26 @@ if (Customer.init('menu')) {
     const s = { pop: (a, b) => b.rating - a.rating, low: (a, b) => a.price - b.price, high: (a, b) => b.price - a.price, az: (a, b) => a.name.localeCompare(b.name) }[state.sort];
     return list.sort(s);
   }
+  /* "use 4 tokens -> pay Rs 50" line on every dish */
+  function tokenChip(m) {
+    const cap = tokenCap(m.price); if (!m.available || cap < 1) return '';
+    const k = Tokens.balance > 0 ? Math.min(cap, Tokens.balance) : cap;
+    return `<div class="token-chip">🪙 ${Tokens.balance > 0 ? 'Use ' + k + ' token' + (k > 1 ? 's' : '') + ' → ' : 'With ' + cap + ' tokens → as low as '}${moneyShort(m.price - k * TOKEN.value)}</div>`;
+  }
+  function renderTokenPill() {
+    const slot = $('#token-slot'); if (!slot) return;
+    slot.innerHTML = Tokens.balance === null
+      ? `<button class="token-pill" id="tk-check"><span>🪙 Check my reward tokens</span></button>`
+      : `<button class="token-pill" id="tk-check"><span>🪙 You have <b>${Tokens.balance}</b> token${Tokens.balance === 1 ? '' : 's'} · earn 1 per ₹${TOKEN.earnPerRs} paid at the counter</span></button>`;
+    $('#tk-check').onclick = () => Tokens.askPhone(() => { renderTokenPill(); renderGrid(); });
+  }
   function card(m, i) {
     const q = Cart.qtyOf(m.id);
     return `<article class="card food-card ${m.available ? '' : 'unavailable'}" data-id="${m.id}" style="animation-delay:${Math.min(i, 12) * 45}ms">
       <div class="food-img">${foodImg(m)}<span class="veg-dot ${m.veg ? '' : 'non'}"></span>
         <span class="rating"><i class="fa-solid fa-star"></i>${m.rating}</span>${m.available ? '' : '<div class="sold-out">Unavailable</div>'}</div>
       <div class="food-body"><h3>${esc(m.name)}</h3><p>${esc(m.desc)}</p>
-        <div class="food-meta"><span><i class="fa-regular fa-clock"></i> ${m.prep} min</span></div>
+        <div class="food-meta"><span><i class="fa-regular fa-clock"></i> ${m.prep} min</span></div>${tokenChip(m)}
         <div class="food-foot"><span class="price">${moneyShort(m.price)}</span>
           ${!m.available ? '<span class="muted small">Not available</span>' :
             q ? `<div class="qty" data-stop><button data-act="dec" aria-label="Decrease"><i class="fa-solid fa-minus"></i></button><span>${q}</span><button data-act="inc" aria-label="Increase"><i class="fa-solid fa-plus"></i></button></div>` :
@@ -92,7 +105,11 @@ if (Customer.init('menu')) {
   $('#search').addEventListener('input', debounce(e => { state.q = e.target.value.trim().toLowerCase(); renderGrid(); }, 180));
   $('#veg-only').onchange = e => { state.veg = e.target.checked; renderGrid(); };
   $('#sort').onchange = e => { state.sort = e.target.value; renderGrid(); };
-  window.addEventListener('storage', () => { menu = Store.menu(); renderGrid(); });   // admin edits show up live
+  // admin menu edits (price, unavailable...) show up within 15 seconds
+  let menuSig = JSON.stringify(menu);
+  setInterval(async () => { try { await Data.load('menu'); const sig = JSON.stringify(Store.menu()); if (sig !== menuSig) { menuSig = sig; menu = Store.menu(); renderGrid(); } } catch (e) {} }, 15000);
 
-  renderCats(); renderGrid();
-}
+  const heroIn = document.querySelector('.hero-in'); if (heroIn) heroIn.insertAdjacentHTML('beforeend', '<div id="token-slot"></div>');
+  renderCats(); renderGrid(); renderTokenPill();
+  Tokens.refresh().then(() => { renderTokenPill(); renderGrid(); });
+});

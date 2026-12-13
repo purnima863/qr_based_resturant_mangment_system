@@ -17,17 +17,22 @@
   <p class="muted small text-center" style="margin-bottom:22px">Authorised staff only</p>
   <form id="f" novalidate>
     <div class="field"><label>Username</label><input class="input" name="user" autocomplete="username"><small class="err"></small></div>
-    <div class="field"><label>Password</label><input class="input" name="pass" type="password" autocomplete="current-password"><small class="err"></small></div>
+    <div class="field"><label>Password</label><input class="input" name="pass" type="password" autocomplete="current-password" maxlength="12"><small class="err"></small></div>
     <button class="btn btn-primary btn-lg btn-block">Log in</button>
   </form></div></div>
 <script src="../assets/js/data.js"></script>
 <script src="../assets/js/common.js"></script>
+<script src="../assets/js/config.js"></script>
+<script src="../assets/js/api.js"></script>
 <script>
-if (sessionStorage.getItem('rqr_admin') === '1') location.replace('dashboard.html');
+if (sessionStorage.getItem('rqr_admin') === '1' && sessionStorage.getItem('rqr_admin_token')) location.replace('dashboard.html');
 const f = $('#f'); Form.clearOnInput(f);
-f.onsubmit = e => { e.preventDefault();
+f.onsubmit = async e => { e.preventDefault();
   const v = Form.validate(f, { user: v => v ? '' : 'Enter username', pass: v => v ? '' : 'Enter password' }); if (!v) return;
-  if (v.user === ADMIN_LOGIN.username && v.pass === ADMIN_LOGIN.password) { sessionStorage.setItem('rqr_admin', '1'); location.href = 'dashboard.html'; }
-  else Form.mark(f.elements.pass, 'Wrong username or password');
+  const btn = f.querySelector('button'); btn.disabled = true;
+  try {
+    const r = await API.post('/admin/login', { username: v.user, password: v.pass });
+    sessionStorage.setItem('rqr_admin_token', r.token); sessionStorage.setItem('rqr_admin', '1'); location.href = 'dashboard.html';
+  } catch (err) { Form.mark(f.elements.pass, err.message); btn.disabled = false; }
 };
 </script></body></html>
