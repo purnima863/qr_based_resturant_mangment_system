@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS customers (
   name       VARCHAR(80) NOT NULL,
   phone      CHAR(10) NOT NULL UNIQUE,
   email      VARCHAR(120) NULL,
+  tokens     INT NOT NULL DEFAULT 0,              -- loyalty tokens balance
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
@@ -60,6 +61,9 @@ CREATE TABLE IF NOT EXISTS orders (
   note          VARCHAR(140) NULL,
   subtotal      DECIMAL(10,2) NOT NULL,
   discount      DECIMAL(10,2) NOT NULL DEFAULT 0,
+  tokens_used   INT NOT NULL DEFAULT 0,           -- loyalty tokens spent on this order
+  token_discount DECIMAL(10,2) NOT NULL DEFAULT 0, -- Rs taken off because of those tokens
+  tokens_earned INT NOT NULL DEFAULT 0,           -- tokens credited when the bill was paid at the counter
   tax           DECIMAL(10,2) NOT NULL,           -- 5% GST (calculated by the server)
   total         DECIMAL(10,2) NOT NULL,
   invoice_no    VARCHAR(20) NULL UNIQUE,

@@ -31,7 +31,7 @@ router.get('/tables/:number/scan', wrap(async (req, res) => {
 
 /* Place an order. Prices and totals are ALWAYS calculated here on the server. */
 router.post('/orders', wrap(async (req, res) => {
-  const { tableNumber, customer = {}, items, note } = req.body || {};
+  const { tableNumber, customer = {}, items, note, tokens = {} } = req.body || {};
   const tNo = U.toInt(tableNumber), name = U.cleanName(customer.name), phone = String(customer.phone || '').replace(/\s/g, '');
   if (!(tNo >= 1)) bad('Invalid table');
   if (!U.validName(name)) bad('Enter a valid name (letters only)');
@@ -63,10 +63,28 @@ router.post('/orders', wrap(async (req, res) => {
     if (unavailable.length) bad(`Not available right now: ${unavailable.map(m => m.name).join(', ')}`, 409);
 
     const subtotal = menu.reduce((s, m) => s + m.price * qty.get(m.id), 0);
-    const t2 = U.calc(subtotal);
+
+    // loyalty tokens: check every number on the server (balance + 25% cap per dish), then deduct
+    let tokensUsed = 0;
+    if (tokens && typeof tokens === 'object') {
+      for (const [itemId, n0] of Object.entries(tokens)) {
+        const n = U.toInt(n0); if (n === 0) continue;
+        const m = menu.find(x => x.id === itemId);
+        if (!m || !(n > 0)) bad('Invalid token use');
+        if (n > U.tokenCap(m.price) * qty.get(m.id)) bad(`Too many tokens for ${m.name} (max ${U.tokenCap(m.price) * qty.get(m.id)})`);
+        tokensUsed += n;
+      }
+    }
+    if (tokensUsed > 0) {
+      const [[bal]] = await conn.query('SELECT tokens FROM customers WHERE id = ? FOR UPDATE', [cust.id]);
+      if (bal.tokens < tokensUsed) bad(`You only have ${bal.tokens} tokens`, 409);
+      await conn.query('UPDATE customers SET tokens = tokens - ? WHERE id = ?', [tokensUsed, cust.id]);
+    }
+    const tokenDiscount = U.round2(tokensUsed * U.TOKEN.value);
+    const t2 = U.calc(subtotal, tokenDiscount);
     const [o] = await conn.query(
-      'INSERT INTO orders (customer_id, table_id, note, subtotal, discount, tax, total) VALUES (?,?,?,?,?,?,?)',
-      [cust.id, t.id, note ? String(note).trim() : null, t2.subtotal, 0, t2.tax, t2.total]);
+      'INSERT INTO orders (customer_id, table_id, note, subtotal, discount, tokens_used, token_discount, tax, total) VALUES (?,?,?,?,?,?,?,?,?)',
+      [cust.id, t.id, note ? String(note).trim() : null, t2.subtotal, 0, tokensUsed, tokenDiscount, t2.tax, t2.total]);
     await conn.query('INSERT INTO order_items (order_id, menu_item_id, item_name, unit_price, quantity) VALUES ?',
       [menu.map(m => [o.insertId, m.id, m.name, m.price, qty.get(m.id)])]);
     if (t.status !== 'Occupied') await conn.query("UPDATE restaurant_tables SET status = 'Occupied' WHERE id = ?", [t.id]);
@@ -76,6 +94,14 @@ router.post('/orders', wrap(async (req, res) => {
     res.status(201).json(order);
   } catch (e) { await conn.rollback(); throw e; }
   finally { conn.release(); }
+}));
+
+/* Token balance for a phone number */
+router.get('/tokens', wrap(async (req, res) => {
+  const phone = String(req.query.phone || '');
+  if (!U.isPhone(phone)) bad('Enter a valid 10-digit mobile number');
+  const [[c]] = await pool.query('SELECT name, tokens FROM customers WHERE phone = ?', [phone]);
+  res.json({ tokens: c ? c.tokens : 0, known: !!c, rules: U.TOKEN });
 }));
 
 /* Customer tracking: order code + the phone used to order (so strangers can't browse orders). */

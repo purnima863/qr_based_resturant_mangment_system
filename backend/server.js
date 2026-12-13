@@ -12,6 +12,8 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
 
 const app = express();
 app.set('trust proxy', 1);                       // correct client IP behind Render/Railway (for rate limiting)
+// DEMO MODE (start-demo.bat sets this): this same server also shows the website at http://localhost:3000
+if (process.env.SERVE_FRONTEND === 'true') app.use(express.static(require('path').join(__dirname, '..')));
 app.use(helmet());
 const allowed = (process.env.CORS_ORIGIN || '').split(',').map(s => s.trim()).filter(Boolean);
 app.use(cors({ origin: (origin, cb) => cb(null, !origin || allowed.includes(origin)) }));
@@ -35,4 +37,6 @@ app.use((err, req, res, next) => {
 });
 
 const port = process.env.PORT || 3000;
-app.listen(port, () => console.log(`API running on http://localhost:${port}  (try /api/health)`));
+require('./lib/migrate')()
+  .then(() => app.listen(port, () => console.log(`API running on http://localhost:${port}  (try /api/health)`)))
+  .catch(e => { console.error('Could not prepare the database:', e.message); process.exit(1); });

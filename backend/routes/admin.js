@@ -16,6 +16,7 @@ const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
 router.post('/login', loginLimiter, wrap(async (req, res) => {
   const { username, password } = req.body || {};
   if (typeof username !== 'string' || typeof password !== 'string') bad('Enter username and password');
+  if (password.length > 12) bad('Password can be at most 12 characters');
   const [[a]] = await pool.query('SELECT * FROM admins WHERE username = ?', [username]);
   const ok = await bcrypt.compare(password, a ? a.password_hash : DUMMY_HASH);   // same work either way
   if (!a || !ok) bad('Wrong username or password', 401);
@@ -46,8 +47,26 @@ router.patch('/orders/:code/payment', wrap(async (req, res) => {
   const { id } = await orderOr404(req.params.code);
   const { payment } = req.body;
   if (!['Paid', 'Unpaid'].includes(payment)) bad('Invalid payment status');
-    await pool.query('UPDATE orders SET payment_status = ?, payment_method = ?, invoice_no = COALESCE(invoice_no, ?) WHERE id = ?',
-    [payment, payment === 'Paid' ? 'Cash' : null, 'INV-' + (4000 + id), id]);
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [[o]] = await conn.query('SELECT customer_id, total, tokens_earned FROM orders WHERE id = ? FOR UPDATE', [id]);
+    await conn.query('UPDATE orders SET payment_status = ?, payment_method = ?, invoice_no = COALESCE(invoice_no, ?) WHERE id = ?',
+      [payment, payment === 'Paid' ? 'Cash' : null, 'INV-' + (4000 + id), id]);
+    // loyalty tokens: credited ONCE when the bill is paid at the counter, taken back if it is marked unpaid again
+    if (payment === 'Paid' && o.tokens_earned === 0) {
+      const earned = U.tokensEarnedFor(o.total);
+      if (earned > 0) {
+        await conn.query('UPDATE customers SET tokens = tokens + ? WHERE id = ?', [earned, o.customer_id]);
+        await conn.query('UPDATE orders SET tokens_earned = ? WHERE id = ?', [earned, id]);
+      }
+    } else if (payment === 'Unpaid' && o.tokens_earned > 0) {
+      await conn.query('UPDATE customers SET tokens = GREATEST(0, tokens - ?) WHERE id = ?', [o.tokens_earned, o.customer_id]);
+      await conn.query('UPDATE orders SET tokens_earned = 0 WHERE id = ?', [id]);
+    }
+    await conn.commit();
+  } catch (e) { await conn.rollback(); throw e; }
+  finally { conn.release(); }
   res.json((await U.loadOrders('WHERE o.id = ?', [id]))[0]);
 }));
 
@@ -56,17 +75,17 @@ router.post('/orders/:code/invoice', wrap(async (req, res) => {
   const { id, order } = await orderOr404(req.params.code);
   const discount = Number(req.body.discount || 0);
   if (!Number.isFinite(discount) || discount < 0) bad('Discount cannot be negative');
-  if (discount > order.subtotal) bad('Discount cannot exceed the subtotal');
-  const t = U.calc(order.subtotal, discount);
+  if (discount + order.tokenDiscount > order.subtotal) bad('Discount (with token discount) cannot exceed the subtotal');
+  const t = U.calc(order.subtotal, discount + order.tokenDiscount);   // manual discount + token discount
   await pool.query('UPDATE orders SET discount = ?, tax = ?, total = ?, invoice_no = COALESCE(invoice_no, ?) WHERE id = ?',
-    [t.discount, t.tax, t.total, 'INV-' + (4000 + id), id]);
+    [U.round2(discount), t.tax, t.total, 'INV-' + (4000 + id), id]);
   res.json((await U.loadOrders('WHERE o.id = ?', [id]))[0]);
 }));
 
 /* ---------- customers ---------- */
 router.get('/customers', wrap(async (req, res) => {
-  const [rows] = await pool.query('SELECT id, name, phone, email, created_at FROM customers ORDER BY created_at DESC');
-  res.json(rows.map(c => ({ id: 'C' + String(c.id).padStart(3, '0'), dbId: c.id, name: c.name, phone: c.phone, email: c.email || '', joined: new Date(c.created_at).toISOString() })));
+  const [rows] = await pool.query('SELECT id, name, phone, email, tokens, created_at FROM customers ORDER BY created_at DESC');
+  res.json(rows.map(c => ({ id: 'C' + String(c.id).padStart(3, '0'), dbId: c.id, name: c.name, phone: c.phone, email: c.email || '', tokens: c.tokens, joined: new Date(c.created_at).toISOString() })));
 }));
 
 /* ---------- categories ---------- */
